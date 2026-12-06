@@ -31,6 +31,7 @@ from discord_tts.ui import (
     build_error_embed,
     build_guild_settings_embed,
     build_join_embed,
+    build_voice_select_groups,
     build_voice_settings_embed,
     build_voices_embed,
     build_warning_embed,
@@ -77,6 +78,7 @@ class _StubEngine(TTSEngine):
 class _FakeInteractionResponse:
     def __init__(self) -> None:
         self.done = False
+        self.deferred_kwargs: list[dict[str, Any]] = []
         self.sent: list[dict[str, Any]] = []
         self.edited: list[dict[str, Any]] = []
         self.modals: list[discord.ui.Modal] = []
@@ -85,8 +87,8 @@ class _FakeInteractionResponse:
         return self.done
 
     async def defer(self, **kwargs: Any) -> None:
-        del kwargs
         self.done = True
+        self.deferred_kwargs.append(kwargs)
 
     async def send_message(self, content: str | None = None, **kwargs: Any) -> None:
         self.done = True
@@ -110,9 +112,21 @@ class _FakeInteractionFollowup:
 
 
 class _FakeInteraction:
-    def __init__(self, guild_id: int = 1, user_id: int = 10) -> None:
+    def __init__(
+        self,
+        guild_id: int = 1,
+        user_id: int = 10,
+        *,
+        display_name: str = "テストユーザー",
+        avatar_url: str | None = "https://example.com/avatar.png",
+    ) -> None:
         self.guild = SimpleNamespace(id=guild_id)
-        self.user = SimpleNamespace(id=user_id, mention=f"<@{user_id}>")
+        self.user = SimpleNamespace(
+            id=user_id,
+            mention=f"<@{user_id}>",
+            display_name=display_name,
+            display_avatar=SimpleNamespace(url=avatar_url) if avatar_url else None,
+        )
         self.response = _FakeInteractionResponse()
         self.followup = _FakeInteractionFollowup()
 
@@ -294,8 +308,12 @@ async def test_voice_settings_modal_structure_and_submission() -> None:
     assert effective.voice_id == "gcp-3"
     assert effective.speed == 1.3
     assert effective.pitch == 0.2
-    assert interaction1.response.sent[0]["embed"].color == COLOR_PRIMARY
-    assert isinstance(interaction1.response.sent[0]["view"], VoiceSettingsView)
+    modal_sent = interaction1.response.sent[0]
+    assert modal_sent["ephemeral"] is False
+    assert modal_sent["embed"].color == COLOR_PRIMARY
+    assert modal_sent["embed"].author.name == "テストユーザー"
+    assert modal_sent["embed"].author.icon_url == "https://example.com/avatar.png"
+    assert isinstance(modal_sent["view"], VoiceSettingsView)
 
     # Speed/pitch-only change preserves current voice
     modal2 = VoiceSettingsModal(
@@ -322,6 +340,7 @@ async def test_voice_settings_modal_structure_and_submission() -> None:
     modal2.speed_input._value = "9.99"
     interaction3 = _FakeInteraction(guild_id=1, user_id=10)
     await modal2.on_submit(interaction3)  # type: ignore[arg-type]
+    assert interaction3.response.sent[0]["ephemeral"] is True
     assert interaction3.response.sent[0]["embed"].color == COLOR_WARNING
     assert storage.resolve_voice_config(1, 10, registry).speed == 0.9
     storage.close()
@@ -391,12 +410,36 @@ async def test_voice_command_no_args_and_view_buttons() -> None:
     assert list_interaction.response.sent[0]["embed"].color == COLOR_PRIMARY
     assert isinstance(list_interaction.response.sent[0]["view"], VoiceListView)
 
-    # Updating then clicking reset resets user settings and updates message embed
+    # Updating then clicking reset sends a public message with user author info
     storage.update_user_settings(1, 10, engine_id="voicevox", voice_id="3", speed=1.5, pitch=0.4)
-    reset_interaction = _FakeInteraction(guild_id=1, user_id=10)
+    reset_interaction = _FakeInteraction(guild_id=1, user_id=10, display_name="花子")
     await settings_view._on_reset(reset_interaction)  # type: ignore[arg-type]
     assert storage.get_user_settings(1, 10) is None
-    assert reset_interaction.response.edited[0]["embed"].color == COLOR_PRIMARY
+    reset_sent = reset_interaction.response.sent[0]
+    assert reset_sent["ephemeral"] is False
+    assert reset_sent["embed"].color == COLOR_PRIMARY
+    assert reset_sent["embed"].author.name == "花子"
+
+    # /voice with voice argument -> public defer + public followup with user author
+    cmd_update_interaction = _FakeInteraction(guild_id=1, user_id=10, display_name="太郎")
+    await cog.voice.callback(  # type: ignore[arg-type]
+        cog,
+        cmd_update_interaction,
+        voice="[Edge] けいた",
+    )
+    assert cmd_update_interaction.response.deferred_kwargs == [
+        {"ephemeral": False, "thinking": True}
+    ]
+    cmd_followup = cmd_update_interaction.followup.sent[0]
+    assert cmd_followup["ephemeral"] is False
+    assert cmd_followup["embed"].author.name == "太郎"
+
+    # /voice reset=True -> public response with user author
+    cmd_reset_interaction = _FakeInteraction(guild_id=1, user_id=10, display_name="次郎")
+    await cog.voice.callback(cog, cmd_reset_interaction, reset=True)  # type: ignore[arg-type]
+    cmd_reset_sent = cmd_reset_interaction.response.sent[0]
+    assert cmd_reset_sent["ephemeral"] is False
+    assert cmd_reset_sent["embed"].author.name == "次郎"
 
     # VoiceSessionControlView persistent buttons (skip + leave)
     panel_view = VoiceSessionControlView(bot)
@@ -669,5 +712,30 @@ def test_bundled_voice_emoji_manifest_and_pngs() -> None:
         data = png_path.read_bytes()
         assert data.startswith(b"\x89PNG\r\n\x1a\n")
         assert 0 < len(data) < 256 * 1024
+
+
+def test_build_voice_select_groups_dynamic_labels_without_gemini() -> None:
+    voices = [
+        VoiceInfo("ja-JP-NanamiNeural", "[Edge] ななみ", "ja-JP", "女性", "edge"),
+        VoiceInfo("ja-JP-KeitaNeural", "[Edge] けいた", "ja-JP", "男性", "edge"),
+        *[
+            VoiceInfo(str(i), f"[VV] キャラ{i}", "ja-JP", "女性", "voicevox")
+            for i in range(1, 23)
+        ],
+        *[
+            VoiceInfo(f"gcp-{i}", f"[GCP] 音声{i}", "ja-JP", "男性", "google_cloud")
+            for i in range(1, 16)
+        ],
+    ]
+    groups = build_voice_select_groups(voices)
+    assert len(groups) == 2
+    primary_label, primary_items = groups[0]
+    secondary_label, secondary_items = groups[1]
+    assert len(primary_items) == 24
+    assert len(secondary_items) == 15
+    assert "VOICEVOX / Edge" in primary_label
+    assert "Gemini" not in primary_label
+    assert "GCP" in secondary_label
+    assert "AquesTalk" not in secondary_label
 
 

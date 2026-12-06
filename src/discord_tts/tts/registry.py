@@ -240,7 +240,12 @@ def create_default_registry(
         )
 
     if config.voicevox_enabled:
-        registry.register(VoicevoxWebEngine(api_keys=config.voicevox_api_keys))
+        registry.register(
+            VoicevoxWebEngine(
+                api_keys=config.voicevox_api_keys,
+                include_extra_voices=not registry.has("gemini"),
+            )
+        )
 
     if registry.has(config.default_tts_engine):
         registry.set_default(config.default_tts_engine)

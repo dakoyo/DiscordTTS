@@ -389,9 +389,10 @@ class TTSCog(commands.Cog):
                     engine_id=effective.engine_id,
                     voice_id=effective.voice_id,
                     voice_emojis=voice_emojis,
+                    user=interaction.user,
                 ),
                 view=VoiceSettingsView(self.bot),
-                ephemeral=True,
+                ephemeral=False,
             )
             return
 
@@ -421,7 +422,7 @@ class TTSCog(commands.Cog):
 
         kwargs: dict[str, object] = {}
         if voice is not None:
-            await interaction.response.defer(ephemeral=True, thinking=True)
+            await interaction.response.defer(ephemeral=False, thinking=True)
             try:
                 resolved = await self.bot.tts_registry.find_voice(voice)
             except TTSError as exc:
@@ -468,12 +469,13 @@ class TTSCog(commands.Cog):
             engine_id=effective.engine_id,
             voice_id=effective.voice_id,
             voice_emojis=voice_emojis,
+            user=interaction.user,
         )
         view = VoiceSettingsView(self.bot)
         if interaction.response.is_done():
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+            await interaction.followup.send(embed=embed, view=view, ephemeral=False)
         else:
-            await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+            await interaction.response.send_message(embed=embed, view=view, ephemeral=False)
 
     @app_commands.command(
         name="voices",

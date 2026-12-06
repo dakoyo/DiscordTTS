@@ -307,6 +307,20 @@ def build_leave_embed(
     return build_embed(title, color=COLOR_NEUTRAL)
 
 
+def _apply_user_author(embed: discord.Embed, user: Any | None) -> None:
+    """Attach the acting user's display name and avatar to ``embed`` when available."""
+    if user is None:
+        return
+    name = getattr(user, "display_name", None) or getattr(user, "name", None)
+    if not isinstance(name, str) or not name.strip():
+        return
+    avatar = getattr(user, "display_avatar", None)
+    icon_url = getattr(avatar, "url", None) if avatar is not None else None
+    if not isinstance(icon_url, str) or not icon_url:
+        icon_url = None
+    embed.set_author(name=name.strip(), icon_url=icon_url)
+
+
 def build_voice_settings_embed(
     voice_name: str,
     speed: float,
@@ -319,6 +333,7 @@ def build_voice_settings_embed(
     engine_id: str = "",
     voice_id: str = "",
     voice_emojis: VoiceEmojiSet | None = None,
+    user: Any | None = None,
 ) -> discord.Embed:
     """Create a compact user voice settings Embed without exposing engine IDs."""
     del is_custom
@@ -331,7 +346,7 @@ def build_voice_settings_embed(
         voice_emojis=voice_emojis,
     )
     resolved_desc = f"{description}\n{voice_label}" if description else voice_label
-    return build_embed(
+    embed = build_embed(
         title=resolved_title,
         description=resolved_desc,
         color=COLOR_PRIMARY,
@@ -340,6 +355,8 @@ def build_voice_settings_embed(
             ("高さ", f"`{pitch:+.2f}`", True),
         ),
     )
+    _apply_user_author(embed, user)
+    return embed
 
 
 def _extract_voice_group_label(name: str) -> str:
@@ -514,6 +531,23 @@ def parse_float_input(
     return value
 
 
+_SELECT_ENGINE_LABELS: tuple[tuple[str, str], ...] = (
+    ("voicevox", "VOICEVOX"),
+    ("gemini", "Gemini"),
+    ("edge", "Edge"),
+    ("google_cloud", "GCP"),
+    ("aquestalk", "AquesTalk"),
+)
+
+
+def _format_select_group_label(prefix: str, items: Sequence[VoiceInfo]) -> str:
+    present = {v.engine_id for v in items}
+    names = [label for engine_id, label in _SELECT_ENGINE_LABELS if engine_id in present]
+    if not names:
+        return prefix
+    return f"{prefix} ({' / '.join(names)})"
+
+
 def build_voice_select_groups(voices: Sequence[VoiceInfo]) -> list[tuple[str, list[VoiceInfo]]]:
     """Split available voices into up to 3 Select groups of <= 25 options each."""
     if len(voices) <= 25:
@@ -524,10 +558,11 @@ def build_voice_select_groups(voices: Sequence[VoiceInfo]) -> list[tuple[str, li
     secondary = [v for v in voices if v.engine_id not in primary_engines]
 
     groups: list[tuple[str, list[VoiceInfo]]] = []
-    for base_label, items in (
-        ("キャラクター音声 (VOICEVOX / Gemini / Edge)", primary),
-        ("ナチュラル・その他音声 (GCP / AquesTalk)", secondary),
+    for prefix, items in (
+        ("キャラクター音声", primary),
+        ("ナチュラル・その他音声", secondary),
     ):
+        base_label = _format_select_group_label(prefix, items)
         for chunk_idx, start in enumerate(range(0, len(items), 25), start=1):
             label = base_label if chunk_idx == 1 else f"{base_label} ({chunk_idx})"
             groups.append((label[:45], items[start : start + 25]))
@@ -692,9 +727,10 @@ class VoiceSettingsModal(discord.ui.Modal, title="読み上げ音声の設定"):
                 engine_id=effective.engine_id,
                 voice_id=effective.voice_id,
                 voice_emojis=get_voice_emojis(self.bot),
+                user=interaction.user,
             ),
             view=VoiceSettingsView(self.bot),
-            ephemeral=True,
+            ephemeral=False,
         )
 
 
@@ -852,8 +888,13 @@ class VoiceSettingsView(discord.ui.View):
             engine_id=effective.engine_id,
             voice_id=effective.voice_id,
             voice_emojis=get_voice_emojis(self.bot),
+            user=interaction.user,
         )
-        await interaction.response.edit_message(embed=embed, view=VoiceSettingsView(self.bot))
+        await interaction.response.send_message(
+            embed=embed,
+            view=VoiceSettingsView(self.bot),
+            ephemeral=False,
+        )
 
 
 class VoiceListView(discord.ui.View):

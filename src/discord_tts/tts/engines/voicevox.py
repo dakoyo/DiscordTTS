@@ -45,7 +45,20 @@ VOICEVOX_JAPANESE_VOICES: tuple[VoiceInfo, ...] = (
     VoiceInfo("21", "[VV] 剣崎雌雄", "ja-JP", "男性", "voicevox"),
 )
 
-_VOICE_NAME_MAP: dict[str, str] = {v.voice_id: v.name for v in VOICEVOX_JAPANESE_VOICES}
+VOICEVOX_EXTRA_VOICES: tuple[VoiceInfo, ...] = (
+    VoiceInfo("23", "[VV] WhiteCUL", "ja-JP", "女性", "voicevox"),
+    VoiceInfo("29", "[VV] No.7", "ja-JP", "女性", "voicevox"),
+    VoiceInfo("46", "[VV] 小夜/SAYO", "ja-JP", "女性", "voicevox"),
+    VoiceInfo("54", "[VV] 春歌ナナ", "ja-JP", "女性", "voicevox"),
+    VoiceInfo("55", "[VV] 猫使アル", "ja-JP", "女性", "voicevox"),
+    VoiceInfo("51", "[VV] †聖騎士 紅桜†", "ja-JP", "男性", "voicevox"),
+    VoiceInfo("52", "[VV] 雀松朱司", "ja-JP", "男性", "voicevox"),
+    VoiceInfo("67", "[VV] 栗田まろん", "ja-JP", "男性", "voicevox"),
+)
+
+_VOICE_NAME_MAP: dict[str, str] = {
+    v.voice_id: v.name for v in (*VOICEVOX_JAPANESE_VOICES, *VOICEVOX_EXTRA_VOICES)
+}
 
 
 def next_jst_reset_timestamp(now: float) -> float:
@@ -97,6 +110,7 @@ class VoicevoxWebEngine(TTSEngine):
         *,
         api_keys: Sequence[str] = (),
         default_voice_id: str = "3",
+        include_extra_voices: bool = False,
         request_timeout: float = 15.0,
         slow_max_retry_wait: float = 5.0,
         slow_poll_interval: float = 0.5,
@@ -107,6 +121,11 @@ class VoicevoxWebEngine(TTSEngine):
         cleaned_keys = dict.fromkeys(k.strip() for k in api_keys if k and k.strip())
         self._key_states = [_FastKeyState(api_key=key) for key in cleaned_keys]
         self._default_voice_id = default_voice_id
+        self._voices: tuple[VoiceInfo, ...] = (
+            (*VOICEVOX_JAPANESE_VOICES, *VOICEVOX_EXTRA_VOICES)
+            if include_extra_voices
+            else VOICEVOX_JAPANESE_VOICES
+        )
         self._request_timeout = request_timeout
         self._slow_max_retry_wait = slow_max_retry_wait
         self._slow_poll_interval = slow_poll_interval
@@ -140,10 +159,10 @@ class VoicevoxWebEngine(TTSEngine):
             prefix = language.strip().lower()
             return [
                 voice
-                for voice in VOICEVOX_JAPANESE_VOICES
+                for voice in self._voices
                 if voice.language.lower().startswith(prefix)
             ]
-        return list(VOICEVOX_JAPANESE_VOICES)
+        return list(self._voices)
 
     def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:

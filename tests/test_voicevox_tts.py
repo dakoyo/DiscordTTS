@@ -17,6 +17,7 @@ from discord_tts.tts.engines.gemini import GEMINI_JAPANESE_VOICES
 from discord_tts.tts.engines.google_cloud import GOOGLE_CLOUD_JAPANESE_VOICES
 from discord_tts.tts.engines.voicevox import (
     JST,
+    VOICEVOX_EXTRA_VOICES,
     VOICEVOX_FAST_AUDIO_URL,
     VOICEVOX_JAPANESE_VOICES,
     VOICEVOX_SLOW_SYNTHESIS_URL,
@@ -93,13 +94,16 @@ class _FakeHttpSession:
 
 def test_voicevox_curated_voices_unique_and_disjoint() -> None:
     assert len(VOICEVOX_JAPANESE_VOICES) == 14
+    assert len(VOICEVOX_EXTRA_VOICES) == 8
 
-    ids = [v.voice_id for v in VOICEVOX_JAPANESE_VOICES]
-    names = [v.name for v in VOICEVOX_JAPANESE_VOICES]
+    all_vv = (*VOICEVOX_JAPANESE_VOICES, *VOICEVOX_EXTRA_VOICES)
+    ids = [v.voice_id for v in all_vv]
+    names = [v.name for v in all_vv]
+    assert len(ids) == 22
     assert len(ids) == len(set(ids))
     assert len(names) == len(set(names))
     assert all(name.startswith("[VV] ") for name in names)
-    assert all(v.engine_id == "voicevox" for v in VOICEVOX_JAPANESE_VOICES)
+    assert all(v.engine_id == "voicevox" for v in all_vv)
 
     other_names = (
         set(EDGE_JAPANESE_VOICE_NAMES.values())
@@ -389,3 +393,21 @@ def test_registry_voicevox_registration_and_config_parsing(
     monkeypatch.setenv("VOICEVOX_ENABLED", "off")
     cfg_off = AppConfig.from_env(load_env_file=False)
     assert cfg_off.voicevox_enabled is False
+
+
+async def test_voicevox_expands_with_extra_voices_when_gemini_is_absent() -> None:
+    without_gemini = create_default_registry(AppConfig(discord_token="t"))
+    assert not without_gemini.has("gemini")
+    vv_expanded = without_gemini.get("voicevox")
+    expanded_voices = await vv_expanded.list_voices()
+    assert len(expanded_voices) == 22
+    assert vv_expanded.resolve_voice_label("23") == "[VV] WhiteCUL"
+
+    with_gemini = create_default_registry(
+        AppConfig(discord_token="t", gemini_api_key="AIza-test")
+    )
+    assert with_gemini.has("gemini")
+    vv_standard = with_gemini.get("voicevox")
+    assert len(await vv_standard.list_voices()) == 14
+    # Label resolution still supports extra IDs cleanly
+    assert vv_standard.resolve_voice_label("23") == "[VV] WhiteCUL"
