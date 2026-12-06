@@ -315,3 +315,45 @@ async def test_voice_manager_move_enforces_self_deaf() -> None:
     assert move_calls == [new_channel]
     assert voice_state_calls == [{"channel": new_channel, "self_deaf": True}]
     await session.stop()
+
+
+async def test_session_falls_back_to_edge_even_when_quota_engine_is_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_discord_audio(monkeypatch)
+
+    class _EdgeFallbackEngine(_FakeTTSEngine):
+        @property
+        def engine_id(self) -> str:
+            return "edge"
+
+        @property
+        def default_voice_id(self) -> str:
+            return "ja-JP-NanamiNeural"
+
+    edge_engine = _EdgeFallbackEngine()
+    quota_engine = _QuotaEngine()
+    registry = TTSRegistry()
+    registry.register(edge_engine)
+    registry.register(quota_engine, default=True)
+    vc = _FakeVoiceClient()
+
+    session = GuildAudioSession(
+        guild_id=1,
+        text_channel_id=2,
+        voice_client=vc,  # type: ignore[arg-type]
+        registry=registry,
+    )
+
+    session.enqueue(
+        QueueItem(
+            text="デフォルトエンジン429テスト",
+            engine_id="quota_limited",
+            voice_id="limited-voice",
+        )
+    )
+    await asyncio.wait_for(session._queue.join(), timeout=2.0)
+    await session.stop()
+
+    assert edge_engine.synthesized_texts == ["デフォルトエンジン429テスト"]
+    assert len(vc.played_paths) == 1

@@ -49,11 +49,57 @@ def build_style_hint(speed: float, pitch: float) -> str | None:
     return ", ".join(parts) if parts else None
 
 
+_RATE_LIMIT_MARKERS: tuple[str, ...] = (
+    "429",
+    "resource_exhausted",
+    "too many requests",
+    "too_many_requests",
+    "rate limit",
+    "rate_limit",
+    "quota",
+)
+
+
+def _text_indicates_rate_limit(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker in lowered for marker in _RATE_LIMIT_MARKERS)
+
+
 def _is_rate_limit_error(exc: BaseException) -> bool:
-    if getattr(exc, "code", None) == 429 or getattr(exc, "status_code", None) == 429:
-        return True
-    message = str(exc)
-    return "429" in message or "RESOURCE_EXHAUSTED" in message.upper()
+    visited: set[int] = set()
+    stack: list[BaseException] = [exc]
+    while stack:
+        cur = stack.pop()
+        obj_id = id(cur)
+        if obj_id in visited:
+            continue
+        visited.add(obj_id)
+
+        if type(cur).__name__ == "RateLimitError":
+            return True
+
+        for attr in ("code", "status_code", "http_status"):
+            if getattr(cur, attr, None) == 429:
+                return True
+
+        for resp_attr in ("response", "raw_response"):
+            resp = getattr(cur, resp_attr, None)
+            if resp is not None and getattr(resp, "status_code", None) == 429:
+                return True
+
+        if _text_indicates_rate_limit(str(cur)):
+            return True
+
+        body = getattr(cur, "body", None)
+        if body is not None and _text_indicates_rate_limit(repr(body)):
+            return True
+
+        if cur.__cause__ is not None:
+            stack.append(cur.__cause__)
+        if cur.__context__ is not None:
+            stack.append(cur.__context__)
+
+    return False
 
 
 class GeminiTTSEngine(TTSEngine):
@@ -105,10 +151,18 @@ class GeminiTTSEngine(TTSEngine):
         if self._client is None:
             self._client = genai.Client(
                 api_key=self._api_key,
-                http_options={"api_version": "v1beta"},
+                http_options={
+                    "api_version": "v1beta",
+                    "timeout": 15000,
+                    "retry_options": {"attempts": 1},
+                },
             )
             self._owns_client = True
         return self._client
+
+    def _activate_cooldown(self) -> None:
+        if self._rate_limit_cooldown > 0:
+            self._cooldown_until = time.monotonic() + self._rate_limit_cooldown
 
     async def synthesize(self, request: SynthesisRequest) -> SynthesisResult:
         text = request.text.strip()
@@ -138,12 +192,20 @@ class GeminiTTSEngine(TTSEngine):
             )
         except Exception as exc:
             if _is_rate_limit_error(exc):
-                if self._rate_limit_cooldown > 0:
-                    self._cooldown_until = time.monotonic() + self._rate_limit_cooldown
+                self._activate_cooldown()
                 raise QuotaExceededError(f"Gemini TTS rate limited: {exc}") from exc
             raise TTSError(f"Gemini TTS synthesis failed: {exc}") from exc
 
         output_audio = getattr(interaction, "output_audio", None)
+        errors = getattr(interaction, "errors", None)
+        status = getattr(interaction, "status", None)
+        if errors and (output_audio is None or status == "failed"):
+            err_text = repr(errors)
+            if _text_indicates_rate_limit(err_text):
+                self._activate_cooldown()
+                raise QuotaExceededError(f"Gemini TTS rate limited: {err_text}")
+            raise TTSError(f"Gemini TTS interaction failed: {err_text}")
+
         raw_data = getattr(output_audio, "data", None)
         if raw_data is None:
             raise TTSError("Gemini TTS returned empty audio.")

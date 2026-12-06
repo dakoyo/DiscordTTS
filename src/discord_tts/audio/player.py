@@ -13,7 +13,7 @@ from typing import Any
 
 import discord
 
-from discord_tts.tts.base import QuotaExceededError, SynthesisRequest, TTSError
+from discord_tts.tts.base import QuotaExceededError, SynthesisRequest, TTSEngine, TTSError
 from discord_tts.tts.registry import TTSRegistry
 
 logger = logging.getLogger(__name__)
@@ -195,6 +195,19 @@ class GuildAudioSession:
                 self._queue.task_done()
                 _invoke_finish(item)
 
+    def _resolve_fallback_engine(self, failed_engine_id: str) -> TTSEngine | None:
+        default_engine = self.registry.get_default()
+        if default_engine.engine_id != failed_engine_id and default_engine.is_available:
+            return default_engine
+        if failed_engine_id != "edge" and self.registry.has("edge"):
+            edge_engine = self.registry.get("edge")
+            if edge_engine.is_available:
+                return edge_engine
+        for engine in self.registry.list_engines():
+            if engine.engine_id != failed_engine_id and engine.is_available:
+                return engine
+        return None
+
     async def _play_item(self, item: QueueItem) -> None:
         if not self.voice_client.is_connected():
             return
@@ -236,9 +249,21 @@ class GuildAudioSession:
                 item.voice_id,
                 exc,
             )
-            fallback = self.registry.get_default()
-            if fallback.engine_id == item.engine_id:
+            fallback = self._resolve_fallback_engine(item.engine_id)
+            if fallback is None:
+                logger.warning(
+                    "No fallback TTS engine available in guild %s after %s quota/rate limit.",
+                    self.guild_id,
+                    item.engine_id,
+                )
                 return
+            logger.info(
+                "Falling back from %s to %s (%s) in guild %s",
+                item.engine_id,
+                fallback.engine_id,
+                fallback.default_voice_id,
+                self.guild_id,
+            )
             try:
                 result = await fallback.synthesize(
                     SynthesisRequest(
