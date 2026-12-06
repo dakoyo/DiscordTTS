@@ -1,0 +1,14 @@
+{
+  "engine_edge": {
+    "engine_id": "edge",
+    "url": "https://raw.githubusercontent.com/gilbarbara/logos/main/logos/microsoft-edge.svg"
+  },
+  "engine_gemini": {
+    "engine_id": "gemini",
+    "url": "https://raw.githubusercontent.com/lobehub/lobe-icons/master/packages/static-svg/icons/gemini-color.svg"
+  },
+  "engine_voicevox": {
+    "engine_id": "voicevox",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/4/42/VOICEVOX_400x400.png"
+  }
+}

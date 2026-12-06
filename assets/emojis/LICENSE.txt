@@ -1,0 +1,6 @@
+Lucide Icons
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2026 as part of Feather (MIT).
+All other copyright (c) for Lucide are held by Lucide Contributors 2026.
+
+Licensed under the ISC License:
+https://github.com/lucide-icons/lucide/blob/main/LICENSE
