@@ -1,0 +1,12 @@
+services:
+  discord-tts:
+    build: .
+    container_name: discord-tts
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Tokyo
+      DATABASE_PATH: /app/data/discord_tts.db
+    volumes:
+      - ./data:/app/data

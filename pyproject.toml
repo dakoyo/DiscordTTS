@@ -15,8 +15,12 @@ dependencies = [
     "aiohttp>=3.9.0",
     "edge-tts>=7.0.0",
     "google-genai>=3.5.0",
-    "pyopenjtalk-plus>=0.3.4",
     "python-dotenv>=1.0.1",
+]
+
+[project.optional-dependencies]
+aquestalk = [
+    "pyopenjtalk-plus>=0.3.4",
 ]
 
 [dependency-groups]
