@@ -351,6 +351,30 @@ async def test_auto_join_ignores_same_channel_unconfigured_and_bots() -> None:
     storage.close()
 
 
+async def test_member_join_announcement_uses_guild_dictionary() -> None:
+    storage = SQLiteStorage(":memory:")
+    storage.set_dictionary_entry(1, "小鳥", "ことり")
+    storage.set_dictionary_entry(1, "小鳥遊", "たかなし")
+    storage.set_dictionary_entry(2, "小鳥遊", "ことりあそび")
+    vc = _FakeVoiceChannel(id=100, name="General", members=[])
+    guild = _FakeGuild(1, {100: vc})
+    member = SimpleNamespace(id=10, display_name="小鳥遊", bot=False, guild=guild)
+    vc.members.append(member)
+
+    vm = _FakeVoiceManager()
+    session = await vm.connect(vc, 200)
+    cog = _make_cog(storage, vm)
+
+    await cog.on_voice_state_update(
+        member,  # type: ignore[arg-type]
+        SimpleNamespace(channel=None),  # type: ignore[arg-type]
+        SimpleNamespace(channel=vc),  # type: ignore[arg-type]
+    )
+
+    assert [item.text for item in session.enqueued] == ["たかなしさんが参加しました"]
+    storage.close()
+
+
 async def test_auto_join_does_not_hijack_active_session_and_auto_leaves_when_empty() -> None:
     storage = SQLiteStorage(":memory:")
     storage.set_auto_join_rule(1, 100, 200)

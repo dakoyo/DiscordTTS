@@ -30,6 +30,15 @@ def extract_urls(text: str) -> list[str]:
     return list(dict.fromkeys(urls))
 
 
+def apply_dictionary(text: str, dictionary: Mapping[str, str] | None) -> str:
+    """Apply reading substitutions in descending order of word length."""
+    if dictionary:
+        for word in sorted(dictionary, key=len, reverse=True):
+            if word:
+                text = text.replace(word, dictionary[word])
+    return text
+
+
 def sanitize_text(
     text: str,
     *,
@@ -68,11 +77,7 @@ def sanitize_text(
     cleaned = _CUSTOM_EMOJI_RE.sub("", cleaned)
     cleaned = _MENTION_PREFIX_RE.sub("", cleaned)
 
-    if dictionary:
-        for word in sorted(dictionary, key=len, reverse=True):
-            if word:
-                cleaned = cleaned.replace(word, dictionary[word])
-
+    cleaned = apply_dictionary(cleaned, dictionary)
     cleaned = _WHITESPACE_RE.sub(" ", cleaned).strip()
     if not cleaned:
         return ""

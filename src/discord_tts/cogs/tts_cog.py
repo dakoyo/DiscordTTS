@@ -16,7 +16,7 @@ from discord.ext import commands
 from discord_tts.audio.player import QueueItem
 from discord_tts.audio.reaction import ReactionHandle
 from discord_tts.tts.base import TTSError, format_voice_label
-from discord_tts.tts.sanitizer import extract_urls, sanitize_text
+from discord_tts.tts.sanitizer import apply_dictionary, extract_urls, sanitize_text
 from discord_tts.ui import (
     COLOR_NEUTRAL,
     COLOR_PRIMARY,
@@ -1129,7 +1129,10 @@ class TTSCog(commands.Cog):
 
         announcement: str | None = None
         if before.channel != bot_channel and after.channel == bot_channel:
-            announcement = f"{member.display_name}さんが参加しました"
+            announcement = apply_dictionary(
+                f"{member.display_name}さんが参加しました",
+                self.bot.storage.get_dictionary(guild.id),
+            )
         elif before.channel == bot_channel and after.channel != bot_channel:
             announcement = f"{member.display_name}さんが退出しました"
 
