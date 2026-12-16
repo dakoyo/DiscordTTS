@@ -351,12 +351,12 @@ async def test_auto_join_ignores_same_channel_unconfigured_and_bots() -> None:
     storage.close()
 
 
-async def test_member_join_announcement_uses_guild_dictionary() -> None:
+async def test_member_join_and_leave_announcements_use_guild_dictionary() -> None:
     storage = SQLiteStorage(":memory:")
     storage.set_dictionary_entry(1, "小鳥", "ことり")
     storage.set_dictionary_entry(1, "小鳥遊", "たかなし")
     storage.set_dictionary_entry(2, "小鳥遊", "ことりあそび")
-    vc = _FakeVoiceChannel(id=100, name="General", members=[])
+    vc = _FakeVoiceChannel(id=100, name="General", members=[SimpleNamespace(bot=False)])
     guild = _FakeGuild(1, {100: vc})
     member = SimpleNamespace(id=10, display_name="小鳥遊", bot=False, guild=guild)
     vc.members.append(member)
@@ -371,7 +371,17 @@ async def test_member_join_announcement_uses_guild_dictionary() -> None:
         SimpleNamespace(channel=vc),  # type: ignore[arg-type]
     )
 
-    assert [item.text for item in session.enqueued] == ["たかなしさんが参加しました"]
+    vc.members.remove(member)
+    await cog.on_voice_state_update(
+        member,  # type: ignore[arg-type]
+        SimpleNamespace(channel=vc),  # type: ignore[arg-type]
+        SimpleNamespace(channel=None),  # type: ignore[arg-type]
+    )
+
+    assert [item.text for item in session.enqueued] == [
+        "たかなしさんが参加しました",
+        "たかなしさんが退出しました",
+    ]
     storage.close()
 
 

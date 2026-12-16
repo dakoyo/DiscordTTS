@@ -1127,31 +1127,32 @@ class TTSCog(commands.Cog):
         if not guild_settings.read_join_leave:
             return
 
-        announcement: str | None = None
         if before.channel != bot_channel and after.channel == bot_channel:
-            announcement = apply_dictionary(
-                f"{member.display_name}さんが参加しました",
-                self.bot.storage.get_dictionary(guild.id),
-            )
+            announcement = f"{member.display_name}さんが参加しました"
         elif before.channel == bot_channel and after.channel != bot_channel:
             announcement = f"{member.display_name}さんが退出しました"
+        else:
+            return
 
-        if announcement:
-            voice_cfg = self.bot.storage.resolve_voice_config(
-                guild.id,
-                member.id,
-                self.bot.tts_registry,
+        announcement = apply_dictionary(announcement, self.bot.storage.get_dictionary(guild.id))
+        if not announcement:
+            return
+
+        voice_cfg = self.bot.storage.resolve_voice_config(
+            guild.id,
+            member.id,
+            self.bot.tts_registry,
+        )
+        session.enqueue(
+            QueueItem(
+                text=announcement,
+                engine_id=voice_cfg.engine_id,
+                voice_id=voice_cfg.voice_id,
+                speed=voice_cfg.speed,
+                pitch=voice_cfg.pitch,
+                volume=voice_cfg.volume,
             )
-            session.enqueue(
-                QueueItem(
-                    text=announcement,
-                    engine_id=voice_cfg.engine_id,
-                    voice_id=voice_cfg.voice_id,
-                    speed=voice_cfg.speed,
-                    pitch=voice_cfg.pitch,
-                    volume=voice_cfg.volume,
-                )
-            )
+        )
 
     def _cancel_deleted_message(self, message_id: int) -> None:
         entry = self._active_messages.pop(message_id, None)
